@@ -451,7 +451,10 @@ static __device__ __forceinline__ void mul_mat_q_process_tile(
 // pointer; asserting global address space lets the compiler emit LDG instead of serialized generic LD against tile
 // stores.
 static __device__ __forceinline__ const char * mmq_x_of(const char * __restrict__ x, const char * const * __restrict__ x_ptrs, uint32_t c) {
-    const char * xp = x_ptrs != nullptr ? x_ptrs[c] : x;
+    if (x_ptrs == nullptr) {
+        return x;
+    }
+    const char * xp = x_ptrs[c];
 #if defined(__CUDA_ARCH__)
     __builtin_assume(__isGlobal(xp));
 #endif
