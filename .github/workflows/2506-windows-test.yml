@@ -1,0 +1,87 @@
+name: "Inkling 2 #2506 Windows test builds"
+
+on:
+  push:
+    branches: [test/inkling2-2506-win-x64]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'MarrasFederico/basalt'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, candidate]
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE_REVISION: e731d3df6d17abd212903d764bbfc0074115124f
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify the compared sources
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$BASE_REVISION"
+          git diff --exit-code "$BASE_REVISION" HEAD -- . ':!.github/workflows/2506-windows-test.yml' ':!.github/ci/2506-production.patch'
+          patch=$(mktemp)
+          trap 'rm -f -- "$patch"' EXIT
+          git show HEAD:.github/ci/2506-production.patch > "$patch"
+          printf '%s  %s\n' 53a598fbd80196dd2914b220d20187bf0397151f6c22127c6275bc50c92a50aa "$patch" | sha256sum --check
+          if [ "$VARIANT" = candidate ]; then
+            git apply --check --ignore-space-change "$patch"
+            git apply --ignore-space-change "$patch"
+            git diff --check
+            test "$(git diff --name-only)" = $'serve/service.py\nsrc/models/inkling2/session_internal.hpp'
+          else
+            git diff --exit-code
+          fi
+
+      - uses: ./.github/actions/toolchain
+        with:
+          cuda-version: "13.0.2"
+          cache-key: windows-2022
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+
+      - name: Configure Inkling 2
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_TESTING=OFF
+          -DBASALT_MODELS=inkling2
+          -DBASALT_PYTHON_ENV=OFF
+          -DBASALT_CUDA_RUNPATH=OFF
+          -DCMAKE_CUDA_ARCHITECTURES=120
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+
+      - name: Package the test build
+        run: |
+          set -euo pipefail
+          python tools/package_release.py --tag "v0.7.3-test2506.$VARIANT" --platform windows-x64 --out dist
+          cd dist
+          sha256sum ./*.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: inkling2-2506-${{ matrix.variant }}-windows-x64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
