@@ -88,7 +88,8 @@ int64_t pread(int fd, void* dst, size_t n, uint64_t off);
 
 /// Reads exactly `n` bytes at `off` by looping over `pread`'s short counts, a read a signal interrupted before it
 /// transferred anything being restarted. False when the file ends first or a read fails.
-bool pread_all(int fd, void* dst, uint64_t n, uint64_t off);
+/// On failure, when requested, report the first unread byte and the remaining byte count.
+bool pread_all(int fd, void* dst, uint64_t n, uint64_t off, std::string* error = nullptr);
 
 /// The size of the regular file at `path`, in bytes. False for anything else - a missing file, a directory.
 bool file_size(const std::string& path, uint64_t& out);

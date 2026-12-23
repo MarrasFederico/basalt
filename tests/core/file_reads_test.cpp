@@ -59,6 +59,11 @@ int main() {
     }
     // a blob past the end of the file fails the batch, and the next batch works again
     std::vector<uint8_t> past(100);
+    std::string detail;
+    CHECK(!basalt::platform::pread_all(fd, past.data(), 100, kBytes - 50, &detail));
+    CHECK(detail == "unexpected EOF at offset " + std::to_string(kBytes) + ", bytes remaining: 50");
+    CHECK(!basalt::platform::pread_all(-1, past.data(), 100, 17, &detail));
+    CHECK(detail.starts_with("read failed") && detail.ends_with("at offset 17, bytes remaining: 100"));
     reads.start({{kBytes - 50, 100, past.data()}});
     CHECK(!reads.wait(err));
     std::vector<uint8_t> again(5000);

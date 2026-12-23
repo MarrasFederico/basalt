@@ -17,6 +17,14 @@ constexpr int kReaders = 8;              // threads issuing the reads
 constexpr uint64_t kAlign = platform::DirectFile::alignment();
 constexpr size_t kStage = kPiece + kAlign;   // a piece and the alignment its ends round out to
 
+// Report only the first failed file-cache read per batch, before its waiter wakes.
+bool read_cached(int fd, uint8_t* dst, uint64_t bytes, uint64_t off, bool report) {
+    std::string error;
+    if (platform::pread_all(fd, dst, bytes, off, report ? &error : nullptr)) return true;
+    if (report) basalt::log::error("basalt", "expert file read: %s", error.c_str());
+    return false;
+}
+
 }  // namespace
 
 FileReads::~FileReads() {
@@ -114,7 +122,7 @@ void FileReads::run() {
 bool FileReads::read_buffered(const std::vector<Blob>& blobs) {
     bool ok = true;
     for (const Blob& b : blobs) {
-        const bool landed = b.bytes == 0 || platform::pread_all(fd_, b.dst, b.bytes, b.off);
+        const bool landed = b.bytes == 0 || read_cached(fd_, b.dst, b.bytes, b.off, ok);
         complete(b, landed);
         ok = ok && landed;
     }
@@ -152,7 +160,7 @@ bool FileReads::read_direct(const std::vector<Blob>& blobs) {
         ok = ok && success;
         if (--b.pending == 0) complete(blobs[p.blob], b.ok);
     };
-    const auto by_cache = [&](const Piece& p) { landed(p, platform::pread_all(fd_, p.dst, p.copy, p.at + p.skip)); };
+    const auto by_cache = [&](const Piece& p) { landed(p, read_cached(fd_, p.dst, p.copy, p.at + p.skip, ok)); };
     size_t next = 0;
     int in_flight = 0;
     int piece_of[kDepth] = {};

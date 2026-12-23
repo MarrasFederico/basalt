@@ -563,7 +563,7 @@ uint64_t disk_free_bytes(const std::string& path) {
     return ec ? 0 : (uint64_t) s.available;
 }
 
-bool pread_all(int fd, void* dst, uint64_t n, uint64_t off) {
+bool pread_all(int fd, void* dst, uint64_t n, uint64_t off, std::string* error) {
     uint8_t* p = (uint8_t*) dst;
     while (n > 0) {
         const int64_t got = pread(fd, p, (size_t) (n < (1ull << 30) ? n : (1ull << 30)), off);
@@ -572,6 +572,18 @@ bool pread_all(int fd, void* dst, uint64_t n, uint64_t off) {
             // A signal can interrupt a read before it has transferred anything; that one is restarted.
             if (got < 0 && errno == EINTR) continue;
 #endif
+            if (error) {
+                if (got == 0) *error = "unexpected EOF";
+#if defined(_WIN32)
+                else *error = "read failed";
+#else
+                else {
+                    const int code = errno;
+                    *error = "read failed (errno " + std::to_string(code) + ": " + std::generic_category().message(code) + ")";
+                }
+#endif
+                *error += " at offset " + std::to_string(off) + ", bytes remaining: " + std::to_string(n);
+            }
             return false;
         }
         p += got;
