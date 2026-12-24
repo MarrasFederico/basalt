@@ -597,6 +597,18 @@ int sessions(Context& context) {
             basalt::core::gpu_mem_info(&fb, &tb);
             basalt::log::info("basalt generate", "slots: %d slot sessions on CUDA%d (%.2f GiB in all); %.2f GiB free",
                          (int) bslot_ss[k].size(), dev, (double) total / 1073741824.0, (double) fb / 1073741824.0);
+            {
+                size_t cf = 0, ct = 0, nf = 0, nt = 0;
+                const cudaError_t ce = cudaMemGetInfo(&cf, &ct);
+                if (ce == cudaSuccess)
+                    basalt::log::info("basalt generate", "CUDA%d runtime free %.2f of %.2f GiB", dev, cf / 1073741824., ct / 1073741824.);
+                else
+                    basalt::log::warn("basalt generate", "CUDA%d runtime query failed: %s", dev, cudaGetErrorString(ce));
+                if (basalt::core::nvml_device_memory(nf, nt))
+                    basalt::log::info("basalt generate", "CUDA%d NVML free %.2f of %.2f GiB", dev, nf / 1073741824., nt / 1073741824.);
+                else
+                    basalt::log::warn("basalt generate", "CUDA%d NVML reading unavailable", dev);
+            }
         }
         for (auto& v : bslot_ss) if ((int) v.size() > fit) v.resize((size_t) fit);   // the same count on every stage
         if (fit < 1) {
