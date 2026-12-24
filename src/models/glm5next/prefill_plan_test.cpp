@@ -52,6 +52,13 @@ int main() {
     const Geometry g = tiny();
     const uint64_t ctx = 1024;
 
+    // A prompt below the cap can halve past the shortest ring window instead of landing on it.
+    check(next_ring_chunk(7570, 1024) == 3785 && next_ring_chunk(3785, 1024) == 1892,
+          "ring retries halve above the minimum");
+    check(next_ring_chunk(1892, 1024) == 1024 && next_ring_chunk(2048, 1024) == 1024,
+          "ring retries reach the minimum whether halving skips it or lands on it");
+    check(next_ring_chunk(1024, 1024) == 0, "ring retries stop after the minimum");
+
     // the cost of a window rises with its length, and a longer context costs more at the same length because the
     // indexer scores every pool the sequence can fill
     check(window_units(g, ctx, 1) < window_units(g, ctx, 2), "a longer window costs more");

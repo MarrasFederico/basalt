@@ -669,7 +669,8 @@ void GlmSession::open_ring(GlmForward* f, int total) {
     core::ExpertTier* t = model_.tier();
     if (t && t->partial_lend()) {
         // the longest chunk the prompt can use whose room the tier can give, halving down to the ring's shortest
-        for (int want = std::min(total, prefillp::kMaxChunk); want >= kRingTokens; want /= 2) {
+        for (int want = std::min(total, prefillp::kMaxChunk); want >= kRingTokens;
+             want = prefillp::next_ring_chunk(want, kRingTokens)) {
             const uint64_t need = pm->ring_bytes() + window_cost(g, context_, want) + own + prefillp::kMargin;
             const int64_t had = t->slots();
             if (t->lend(need > scratch ? need - scratch : 0)) {

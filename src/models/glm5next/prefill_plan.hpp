@@ -28,6 +28,13 @@ constexpr uint64_t kMargin = 1ull << 26;   // slack beside a chunk for what the 
                                            // mmq activation rows and cudaMalloc rounding; the sparse attention's
                                            // workspace is no longer among them - check_fits carries it per token)
 
+/// Halving can skip the shortest window. Try it once before giving up the ring.
+constexpr int next_ring_chunk(int want, int minimum) {
+    if (want <= minimum) return 0;
+    const int half = want / 2;
+    return half < minimum ? minimum : half;
+}
+
 /// The 4-byte units of device scratch the forward pass allocates for a window of `tokens` over a `context`-token
 /// sequence: the per-token rows, the per-token hyper-connection coefficients and mix workspace, and the per-window
 /// pieces - of which the score row and the pool member table grow with the context.
