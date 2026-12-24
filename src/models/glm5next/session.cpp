@@ -343,6 +343,20 @@ model::Result GlmSession::copy_logits(int row, float* out) {
     return {};
 }
 
+// Local diagnostic only: a fingerprint of a completed window, never a timed run.
+static model::Result trace_row(GlmSession& session, int row, int width, const char* phase, int64_t end) {
+    std::vector<float> logits((size_t) width);
+    if (auto result = session.copy_logits(row, logits.data()); !result.ok()) return result;
+    const auto* bytes = reinterpret_cast<const unsigned char*>(logits.data());
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < logits.size() * sizeof(float); ++i) {
+        h ^= bytes[i];
+        h *= 1099511628211ULL;
+    }
+    basalt::log::info("glm5next probe", "%s end=%lld fp=%016llx", phase, (long long) end, (unsigned long long) h);
+    return {};
+}
+
 /// The pick after the window's last row, or after each of its rows when the engine asks for them one by one - which is
 /// how it checks a drafted window's drafts.
 model::Result GlmSession::decode_window(const model::DecodeRequest& r) {
@@ -371,6 +385,7 @@ model::Result GlmSession::decode_window(const model::DecodeRequest& r) {
     cells_valid_ = std::min(cells_valid_, r.pos);
     if (!f->run(0, r.tokens, r.n_tokens, r.pos, err, rows)) return {model::Status::Error, err};
     cells_valid_ = r.pos + r.n_tokens;
+    if (auto result = trace_row(*this, rows - 1, n_vocab_, "window", cells_valid_); !result.ok()) return result;
     std::vector<int32_t> picks((size_t) rows, -1);
     const bool sampled = r.sampling && !r.sampling->greedy;
     // What this window samples with, kept for resample_row: a grammar's re-draw repeats the window's own chain, with
@@ -628,7 +643,7 @@ model::Result GlmSession::prefill_chunk(const model::PrefillRequest& r) {
     GlmForward* f = forward(err);
     if (!f) return {model::Status::Error, err};
     open_ring(f, std::max(r.total_tokens, r.n_tokens));
-    const int cap = window_cap();
+    const int cap = std::min(window_cap(), 128);
     if (cap <= 0)
         return {model::Status::Refused,
                 "glm5next: the free device memory does not carry even one prompt token's window; the glm5next session "
@@ -650,6 +665,7 @@ model::Result GlmSession::prefill_chunk(const model::PrefillRequest& r) {
         cells_valid_ = std::min(cells_valid_, r.pos + done);
         if (!f->run(0, r.tokens + done, piece, r.pos + done, err)) return {model::Status::Error, err};
         cells_valid_ = r.pos + done + piece;
+        if (auto result = trace_row(*this, 0, n_vocab_, "prefill", cells_valid_); !result.ok()) return result;
         if (r.progress) r.progress(done + piece);
         // The read ends here and cannot be continued, which is all `stop` asks of a model that finishes a window.
         if (r.stop && r.stop()) return {model::Status::Ok, ""};
