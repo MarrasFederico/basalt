@@ -58,6 +58,34 @@ int64_t elastic_kv_floor(Context& context) {
            o.max_context > kv_base ? kv_base : 0;
 }
 
+// Diagnostic build only. Nothing here is an input to the placement decision.
+void log_vmem_checkpoint(const char* stage) {
+    constexpr double GiB = 1073741824.0;
+    int dev = -1;
+    size_t cf = 0, ct = 0, nf = 0, nt = 0;
+    cudaError_t e = cudaPeekAtLastError();
+    if (e == cudaSuccess) e = cudaGetDevice(&dev);
+    if (e == cudaSuccess) e = cudaMemGetInfo(&cf, &ct);
+    if (e != cudaSuccess) {
+        basalt::log::warn("basalt generate", "vmem[%s] runtime query skipped or failed: %s", stage, cudaGetErrorString(e));
+        return;
+    }
+    const bool nvml = basalt::core::nvml_device_memory(nf, nt);
+    const auto commit = basalt::platform::available_commit();
+    char card[64] = "unavailable";
+    char host[48] = "unavailable";
+    if (nvml) std::snprintf(card, sizeof card, "%.3f/%.3f", nf / GiB, nt / GiB);
+    if (commit) std::snprintf(host, sizeof host, "%.3f", *commit / GiB);
+    cudaDeviceProp prop{};
+    const auto status = cudaGetDeviceProperties(&prop, dev);
+    const std::string note = status == cudaSuccess
+        ? basalt::platform::video_memory_note(prop.luid, prop.luidDeviceNodeMask)
+        : std::string("device properties unavailable: ") + cudaGetErrorString(status);
+    basalt::log::info("basalt generate", "vmem[%s] CUDA%d free/total GiB runtime=%.3f/%.3f NVML=%s host_commit_free=%s",
+                      stage, dev, cf / GiB, ct / GiB, card, host);
+    basalt::log::info("basalt generate", "vmem[%s] CUDA%d %s", stage, dev, note.c_str());
+}
+
 int sessions(Context& context) {
     auto& o = *context.o;
     auto& srcs = *context.srcs;
@@ -287,6 +315,7 @@ int sessions(Context& context) {
             context.kv_pools.push_back(std::move(pool));
         }
     }
+    log_vmem_checkpoint("before-session");
     // ---- CUDA0's session, and the stages' sessions: sized to each device's own layer range (the carve).  A
     // stage that runs [lb, le) carves only those layers' GDN rows and QSA pools - before the carve every stage
     // held all 48 layers' state whatever layers it ran, which is the same disease the chunked-QSA-prefill PR
@@ -401,6 +430,7 @@ int sessions(Context& context) {
                      last ? " and the head" : "", (double) fb / 1073741824.0);
     }
 
+    log_vmem_checkpoint("before-slots");
     // the slots: every stage carves o.batch more sessions like its own (same layer range and context), one per
     // slot of the batch windows.  Before the expert cache is sized, so `--expert-cache auto` leaves them room.
     // Recommend, never force: a setup the engine cannot batch is said and batching left off - the
@@ -597,18 +627,7 @@ int sessions(Context& context) {
             basalt::core::gpu_mem_info(&fb, &tb);
             basalt::log::info("basalt generate", "slots: %d slot sessions on CUDA%d (%.2f GiB in all); %.2f GiB free",
                          (int) bslot_ss[k].size(), dev, (double) total / 1073741824.0, (double) fb / 1073741824.0);
-            {
-                size_t cf = 0, ct = 0, nf = 0, nt = 0;
-                const cudaError_t ce = cudaMemGetInfo(&cf, &ct);
-                if (ce == cudaSuccess)
-                    basalt::log::info("basalt generate", "CUDA%d runtime free %.2f of %.2f GiB", dev, cf / 1073741824., ct / 1073741824.);
-                else
-                    basalt::log::warn("basalt generate", "CUDA%d runtime query failed: %s", dev, cudaGetErrorString(ce));
-                if (basalt::core::nvml_device_memory(nf, nt))
-                    basalt::log::info("basalt generate", "CUDA%d NVML free %.2f of %.2f GiB", dev, nf / 1073741824., nt / 1073741824.);
-                else
-                    basalt::log::warn("basalt generate", "CUDA%d NVML reading unavailable", dev);
-            }
+            log_vmem_checkpoint("after-slots");
         }
         for (auto& v : bslot_ss) if ((int) v.size() > fit) v.resize((size_t) fit);   // the same count on every stage
         if (fit < 1) {

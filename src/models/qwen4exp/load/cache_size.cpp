@@ -154,6 +154,9 @@ int cache_size(Context& context) {
         size_t avail_b = 0, total_b = 0;
         if (basalt::core::gpu_mem_info_after_reserve((size_t) reserve_b, &avail_b, &total_b) != cudaSuccess)
             return fatal_start_error("cannot read free VRAM for the expert cache");
+        log_vmem_checkpoint("cache-sizing");
+        basalt::log::info("basalt generate", "vmem[cache-sizing] actual after-reserve bytes=%llu reserve bytes=%llu",
+                          (unsigned long long) avail_b, (unsigned long long) reserve_b);
         size_t free_b = avail_b + (size_t) reserve_b;
         // The batched prompt path's chunk buffers are allocated later, so they are reserved here - an over-subscribed
         // allocation can page to system memory and crawl.  With borrowing - the default with a profile - the prompt

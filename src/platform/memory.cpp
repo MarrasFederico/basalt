@@ -332,6 +332,78 @@ std::string arena_source_version(const std::string&) { return {}; }
 uint64_t shared_region_fill_id(const void*, uint64_t) { return 0; }
 void mark_shared_region_filled(void*, uint64_t, uint64_t) {}
 
+namespace {
+template <typename T>
+struct ComGuard {
+    T* ptr = nullptr;
+    ~ComGuard() {
+        if (ptr) ptr->Release();
+    }
+    ComGuard() = default;
+    ComGuard(const ComGuard&) = delete;
+    ComGuard& operator=(const ComGuard&) = delete;
+};
+
+void append_dxgi_group(std::string& out, IDXGIAdapter3* adapter3, UINT node,
+                       DXGI_MEMORY_SEGMENT_GROUP group, const char* name) {
+    DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+    const HRESULT hr = adapter3->QueryVideoMemoryInfo(node, group, &info);
+    if (!out.empty()) out += "; ";
+    char buf[224];
+    constexpr double GiB = 1073741824.0;
+    if (FAILED(hr)) {
+        std::snprintf(buf, sizeof buf, "DXGI node%u %s unavailable (hr=0x%08lx)",
+                      node, name, static_cast<unsigned long>(hr));
+    } else {
+        std::snprintf(buf, sizeof buf,
+                      "DXGI node%u %s budget=%.2f used=%.2f res=%.2f avail_res=%.2f GiB",
+                      node, name,
+                      static_cast<double>(info.Budget) / GiB,
+                      static_cast<double>(info.CurrentUsage) / GiB,
+                      static_cast<double>(info.CurrentReservation) / GiB,
+                      static_cast<double>(info.AvailableForReservation) / GiB);
+    }
+    out += buf;
+}
+}  // namespace
+
+std::string video_memory_note(const char* luid, uint32_t node_mask) {
+    if (!luid || node_mask == 0) return "DXGI unavailable (missing LUID or node mask)";
+    ComGuard<IDXGIFactory1> factory;
+    const HRESULT fhr = CreateDXGIFactory1(__uuidof(IDXGIFactory1),
+                                           reinterpret_cast<void**>(&factory.ptr));
+    if (FAILED(fhr) || !factory.ptr) {
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "DXGI factory unavailable (hr=0x%08lx)",
+                      static_cast<unsigned long>(fhr));
+        return buf;
+    }
+    std::string out;
+    for (UINT i = 0;; ++i) {
+        ComGuard<IDXGIAdapter1> adapter;
+        if (factory.ptr->EnumAdapters1(i, &adapter.ptr) != S_OK) break;
+        DXGI_ADAPTER_DESC1 desc{};
+        if (FAILED(adapter.ptr->GetDesc1(&desc))) continue;
+        if (std::memcmp(&desc.AdapterLuid, luid, 8) != 0) continue;
+        ComGuard<IDXGIAdapter3> adapter3;
+        const HRESULT qihr = adapter.ptr->QueryInterface(__uuidof(IDXGIAdapter3),
+                                                         reinterpret_cast<void**>(&adapter3.ptr));
+        if (FAILED(qihr) || !adapter3.ptr) {
+            char buf[96];
+            std::snprintf(buf, sizeof buf, "DXGI IDXGIAdapter3 unavailable (hr=0x%08lx)",
+                          static_cast<unsigned long>(qihr));
+            return buf;
+        }
+        for (UINT node = 0; node < 32; ++node) {
+            if (!(node_mask & (uint32_t(1) << node))) continue;
+            append_dxgi_group(out, adapter3.ptr, node, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, "LOCAL");
+            append_dxgi_group(out, adapter3.ptr, node, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, "NON_LOCAL");
+        }
+        return out;
+    }
+    return "DXGI adapter not found for CUDA LUID";
+}
+
 bool pin_budget(uint64_t& limit, std::string& why, const char* luid, uint32_t node_mask, bool shared_mapping) {
     limit = 0;
     why.clear();
@@ -618,6 +690,8 @@ void free_region(void* p, uint64_t bytes) {
     if (!p) return;
     munmap(p, bytes);
 }
+
+std::string video_memory_note(const char*, uint32_t) { return "video budget unavailable"; }
 
 bool pin_budget(uint64_t&, std::string&, const char*, uint32_t, bool) { return false; }   // no OS-side budget below the driver's own limit
 

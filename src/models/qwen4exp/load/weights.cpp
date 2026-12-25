@@ -99,6 +99,7 @@ int weights(Context& context) {
     } else {
         basalt::log::warn("basalt generate", "the model's size not computed: %s", err.c_str());
     }
+    log_vmem_checkpoint("before-weights");
     void* arena = nullptr;
     if (const cudaError_t ce = cudaMalloc(&arena, pool_bytes); ce != cudaSuccess) {
         // the arena is the first large allocation and its size does not depend on the context, so what is
@@ -390,6 +391,7 @@ int weights(Context& context) {
     context.main_stream = &main_stream;
     context.main_cs = &main_cs;
     context.db = &db;
+    log_vmem_checkpoint("after-weights");
     return vision(context);
 }
 

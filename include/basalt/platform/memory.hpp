@@ -153,6 +153,9 @@ std::string arena_source_version(const std::string& path);
 uint64_t shared_region_fill_id(const void* mapping_base, uint64_t shared_hash);
 void mark_shared_region_filled(void* mapping_base, uint64_t shared_hash, uint64_t fill_id);
 
+/// Read-only video memory counters for the adapter and nodes used by this device.
+std::string video_memory_note(const char* luid, uint32_t node_mask);
+
 /// The most host memory the GPU may map page-locked before its shared-memory segment is full, when the OS limits it
 /// beneath the driver's own refusal (`why` names where the figure comes from); false when it does not, and the driver's
 /// refusal is the limit.

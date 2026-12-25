@@ -163,6 +163,7 @@ struct Context {
     int64_t* spec_pos = nullptr;
 };
 
+void log_vmem_checkpoint(const char* stage);
 int model(Context& context);
 int layer_plan(Context& context);
 int weights(Context& context);
