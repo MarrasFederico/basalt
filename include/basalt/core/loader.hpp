@@ -166,7 +166,8 @@ public:
 
     /// Executes `plan`: its file reads, its steps, then its copies from memory; complete when it returns true.  False with `err` on
     /// the first failure (the rest of the plan is not read).  The calling thread's current device is as it was.
-    bool run(const LoadPlan& plan, std::string& err);
+    /// Diagnostic comparison: force staged file reads through the OS cache for this plan only.
+    bool run(const LoadPlan& plan, std::string& err, bool force_buffered = false);
     /// Frees the staging buffers (pinned when the plan wrote a card); the next run allocates them again.
     void release_staging();
     /// Whether every byte read so far came around the file cache (a file that would not open that way, or a read that

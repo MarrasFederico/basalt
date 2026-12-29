@@ -654,7 +654,7 @@ bool PeerExperts::give_back(const std::vector<std::pair<int32_t, int32_t>>& lent
     }
     Loader loader;
     const auto before_run = std::chrono::steady_clock::now();
-    const bool loaded = loader.run(reads, err);
+    const bool loaded = loader.run(reads, err, /*force_buffered=*/true);
     const double run_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before_run).count();
     basalt::log::info("basalt serve",
                       "peer refill: CUDA%d, %zu lent, %zu file (%.1f MiB), plan and enqueue %.2f ms, "

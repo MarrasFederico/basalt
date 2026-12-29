@@ -738,6 +738,13 @@ void descriptor(const TestFile& f) {
     Loader loader;
     std::string err;
     check(loader.run(plan, err) && std::memcmp(dst.data(), f.bytes.data() + 5000, dst.size()) == 0, "a descriptor source");
+    Loader buffered;
+    for (int pass = 0; pass < 2; ++pass) {
+        std::fill(dst.begin(), dst.end(), 0);
+        check(buffered.run(plan, err, /*force_buffered=*/true) && !buffered.unbuffered() &&
+                  std::memcmp(dst.data(), f.bytes.data() + 5000, dst.size()) == 0,
+              "buffered descriptor reads retain the bytes and offset");
+    }
     basalt::platform::close_fd(fd);
 }
 

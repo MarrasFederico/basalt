@@ -612,7 +612,7 @@ bool read_direct(const FileHandle& f, uint8_t* dst, uint64_t pos, uint64_t n, st
 
 }  // namespace
 
-bool Loader::run(const LoadPlan& plan, std::string& err) {
+bool Loader::run(const LoadPlan& plan, std::string& err, bool force_buffered) {
     Impl& m = *impl_;
     if (plan.empty()) return true;
     const auto& items = plan.items();
@@ -645,7 +645,7 @@ bool Loader::run(const LoadPlan& plan, std::string& err) {
             if (it.host != nullptr) plan_host_bytes += conv_out_bytes(it.conv, it.bytes);
         }
     }
-    bool allow_direct = true;
+    bool allow_direct = !force_buffered;
     uint64_t avail_bytes = 0;
     if (should_keep_page_cache(plan_file_bytes, plan_host_bytes, &avail_bytes)) {
         allow_direct = false;
