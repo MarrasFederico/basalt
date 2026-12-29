@@ -341,6 +341,11 @@ bool PromptRead::read_split(int64_t a0, int64_t b0, const SplitPlan& plan, bool&
     }
     relays.clear();
     const double ms_draft = std::chrono::duration<double, std::milli>(Clock::now() - td).count();
+    // Host wall time only. In particular, future.get() measures the exposed wait, not the worker's runtime.
+    const auto elapsed_ms = [](Clock::time_point start) {
+        return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    };
+    const auto kept_start = Clock::now();
     rt_.sp.set_stage(lb, -1, nullptr);
     if (ok) {
         rt_.sp.continue_in_place();
@@ -348,13 +353,25 @@ bool PromptRead::read_split(int64_t a0, int64_t b0, const SplitPlan& plan, bool&
     }
     rt_.sp.set_stage(0, -1, nullptr);
     rt_.sp.set_peer_share(true);
+    const double ms_kept = elapsed_ms(kept_start);
+    double ms_wait = 0, ms_fallback = 0, ms_mem = 0;
+    const auto issue_start = Clock::now();
+    const bool issued = refill_issue.valid() && refill_issue.get();
+    const double ms_issue = elapsed_ms(issue_start);
     {
-        const bool issued = refill_issue.valid() && refill_issue.get();
         for (PromptStage* st : run) {
             const basalt::core::OnDevice on(st->dev);
-            std::string ge;
-            if (!st->lent.empty() && !(ok && issued && st->tier->give_back_wait(st->lent, ge)))
-                give_back_now(*st);   // stopped early: nothing of the stage may still write the slots
+            if (st->lent.empty()) continue;
+            if (ok && issued) {
+                std::string ge;
+                const auto wait_start = Clock::now();
+                const bool returned = st->tier->give_back_wait(st->lent, ge);
+                ms_wait += elapsed_ms(wait_start);
+                if (returned) continue;
+            }
+            const auto fallback_start = Clock::now();
+            give_back_now(*st);   // stopped early: nothing of the stage may still write the slots
+            ms_fallback += elapsed_ms(fallback_start);
         }
     }
     rt_.split_hist.clear();
@@ -370,7 +387,9 @@ bool PromptRead::read_split(int64_t a0, int64_t b0, const SplitPlan& plan, bool&
         size_t pfree = 0, ptotal = 0;
         {
             const basalt::core::OnDevice on(st.dev);
+            const auto mem_start = Clock::now();
             if (basalt::core::gpu_mem_info(&pfree, &ptotal) != cudaSuccess) (void) cudaGetLastError();
+            ms_mem += elapsed_ms(mem_start);
         }
         char b[256];
         std::snprintf(b, sizeof b, "%s%lld on CUDA%d, layers %lld-%lld", k ? ", " : "",
@@ -402,6 +421,9 @@ bool PromptRead::read_split(int64_t a0, int64_t b0, const SplitPlan& plan, bool&
                                   rt_.split_tuner.cut(), from);
         }
     }
+    basalt::log::info("basalt serve", "split tail: %lld tokens, host ms: kept %.2f, refill_issue.get %.2f, "
+                      "give_back_wait %.2f, give_back_now %.2f, gpu_mem_info %.2f (issued %d)",
+                      (long long) n_tok, ms_kept, ms_issue, ms_wait, ms_fallback, ms_mem, (int) issued);
     return true;
 }
 
