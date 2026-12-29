@@ -195,6 +195,7 @@ bool PromptRead::read_split(int64_t a0, int64_t b0, const SplitPlan& plan, bool&
     bool given = false;
     int64_t given_at = -1;   // the cell the stages' state came back up to
     double ms_copy = 0;
+    double ms_dispatch = 0, ms_refill = 0;
     std::future<bool> refill_issue;   // the tier slots' copies, queued on a thread of their own
     std::string refill_err;
     // the final rows of the last stage's chunks the draft layer reads, in the hand-off buffers they came in
@@ -242,9 +243,12 @@ bool PromptRead::read_split(int64_t a0, int64_t b0, const SplitPlan& plan, bool&
         given = true;
         given_at = c_end;
         ms_copy = std::chrono::duration<double, std::milli>(Clock::now() - tc).count();
-        refill_issue = std::async(std::launch::async, [&] {
+        refill_issue = std::async(std::launch::async, [&, submitted = Clock::now()] {
+            const auto begin = Clock::now();
+            ms_dispatch = std::chrono::duration<double, std::milli>(begin - submitted).count();
             bool issued = true;
             for (PromptStage* st : run) issued = st->tier->give_back(st->lent, refill_err) && issued;
+            ms_refill = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
             return issued;
         });
         return true;
@@ -422,8 +426,8 @@ bool PromptRead::read_split(int64_t a0, int64_t b0, const SplitPlan& plan, bool&
         }
     }
     basalt::log::info("basalt serve", "split tail: %lld tokens, host ms: kept %.2f, refill_issue.get %.2f, "
-                      "give_back_wait %.2f, give_back_now %.2f, gpu_mem_info %.2f (issued %d)",
-                      (long long) n_tok, ms_kept, ms_issue, ms_wait, ms_fallback, ms_mem, (int) issued);
+                      "give_back_wait %.2f, give_back_now %.2f, gpu_mem_info %.2f (issued %d), dispatch %.2f, worker %.2f",
+                      (long long) n_tok, ms_kept, ms_issue, ms_wait, ms_fallback, ms_mem, (int) issued, ms_dispatch, ms_refill);
     return true;
 }
 

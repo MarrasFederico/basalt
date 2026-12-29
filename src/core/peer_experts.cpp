@@ -617,6 +617,8 @@ bool PeerExperts::lend(int32_t first, std::vector<std::pair<int32_t, int32_t>>& 
 
 bool PeerExperts::give_back(const std::vector<std::pair<int32_t, int32_t>>& lent, std::string& err) {
     if (lent.empty()) return true;
+    const auto start = std::chrono::steady_clock::now();
+    uint64_t file_bytes = 0;
     const auto& lay = basalt::kernels::cpu::expert_layout();
     On on(device_);
     LoadPlan reads;
@@ -632,6 +634,7 @@ bool PeerExperts::give_back(const std::vector<std::pair<int32_t, int32_t>>& lent
             it.dev = cache_.device_slot(slot);
             it.device = device_;
             it.count = 0;   // not part of a start's progress
+            file_bytes += it.bytes;
             reads.add(it);
             continue;
         }
@@ -642,9 +645,23 @@ bool PeerExperts::give_back(const std::vector<std::pair<int32_t, int32_t>>& lent
             return false;
     }
     if (!ck(cudaEventRecord(refill_ev_, refill_), "give back event", err)) return false;
-    if (reads.empty()) return true;
+    const auto queued = std::chrono::steady_clock::now();
+    const double plan_ms = std::chrono::duration<double, std::milli>(queued - start).count();
+    if (reads.empty()) {
+        basalt::log::info("basalt serve", "peer refill: CUDA%d, %zu lent, 0 file, plan and enqueue %.2f ms",
+                          device_, lent.size(), plan_ms);
+        return true;
+    }
     Loader loader;
-    if (loader.run(reads, err)) return true;
+    const auto before_run = std::chrono::steady_clock::now();
+    const bool loaded = loader.run(reads, err);
+    const double run_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before_run).count();
+    basalt::log::info("basalt serve",
+                      "peer refill: CUDA%d, %zu lent, %zu file (%.1f MiB), plan and enqueue %.2f ms, "
+                      "loader.run %.2f ms (ok %d, all unbuffered %d, staging pinned %d)",
+                      device_, lent.size(), reads.items().size(), (double) file_bytes / 1048576.0, plan_ms,
+                      run_ms, (int) loaded, (int) loader.unbuffered(), (int) loader.staging_pinned());
+    if (loaded) return true;
     err = "peer experts: give back: " + err;
     return false;
 }
