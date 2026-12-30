@@ -186,13 +186,22 @@ bool CheckpointDeferral::reserve(size_t bytes, std::string& error, size_t max_bo
         dev = -1;
     }
     device_ = dev;
+    const char* stage = "cudaStreamCreateWithFlags";
     cudaError_t e = cudaStreamCreateWithFlags(&stream_, cudaStreamNonBlocking);
-    if (e == cudaSuccess) e = cudaEventCreateWithFlags(&snapshot_, cudaEventDisableTiming);
-    if (e == cudaSuccess) e = cudaEventCreateWithFlags(&landed_, cudaEventDisableTiming);
+    if (e == cudaSuccess) {
+        stage = "cudaEventCreateWithFlags(snapshot)";
+        e = cudaEventCreateWithFlags(&snapshot_, cudaEventDisableTiming);
+    }
+    if (e == cudaSuccess) {
+        stage = "cudaEventCreateWithFlags(landed)";
+        e = cudaEventCreateWithFlags(&landed_, cudaEventDisableTiming);
+    }
     if (e != cudaSuccess) {
         release();
         (void) cudaGetLastError();   // the caller only warns: this failure must not stay the thread's last error for the next launch check
-        error = std::string("cannot create the deferred checkpoint stream: ") + cudaGetErrorString(e);
+        error = std::string("cannot create the deferred checkpoint stream: ") + cudaGetErrorString(e) +
+                " (device " + std::to_string(dev) + ", " + stage + ", CUDA error " + std::to_string(static_cast<int>(e)) +
+                ", spare not allocated yet, planned " + std::to_string(bytes) + " bytes)";
         return false;
     }
     e = cudaMalloc((void**) &spare_, bytes);
