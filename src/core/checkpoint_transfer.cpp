@@ -7,6 +7,7 @@
 #include "basalt/core/region_copy.hpp"
 #include "basalt/platform/memory.hpp"
 
+#include <cstdio>
 #include <cstring>
 #include <limits>
 
@@ -186,8 +187,16 @@ bool CheckpointDeferral::reserve(size_t bytes, std::string& error, size_t max_bo
         dev = -1;
     }
     device_ = dev;
+    // Diagnostic for #5497. Record the driver's view before stream creation, not after cleanup.
+    size_t free_before = 0, total_before = 0;
+    const cudaError_t mem_rc = cudaMemGetInfo(&free_before, &total_before);
+    if (mem_rc != cudaSuccess) (void) cudaGetLastError();
     const char* stage = "cudaStreamCreateWithFlags";
     cudaError_t e = cudaStreamCreateWithFlags(&stream_, cudaStreamNonBlocking);
+    const std::string mem = mem_rc == cudaSuccess
+        ? std::to_string(free_before) + " free of " + std::to_string(total_before) + " bytes"
+        : "cudaMemGetInfo returned CUDA error " + std::to_string(static_cast<int>(mem_rc));
+    std::fprintf(stderr, "checkpoint diagnostic: device %d before stream: %s\n", dev, mem.c_str());
     if (e == cudaSuccess) {
         stage = "cudaEventCreateWithFlags(snapshot)";
         e = cudaEventCreateWithFlags(&snapshot_, cudaEventDisableTiming);
@@ -201,7 +210,7 @@ bool CheckpointDeferral::reserve(size_t bytes, std::string& error, size_t max_bo
         (void) cudaGetLastError();   // the caller only warns: this failure must not stay the thread's last error for the next launch check
         error = std::string("cannot create the deferred checkpoint stream: ") + cudaGetErrorString(e) +
                 " (device " + std::to_string(dev) + ", " + stage + ", CUDA error " + std::to_string(static_cast<int>(e)) +
-                ", spare not allocated yet, planned " + std::to_string(bytes) + " bytes)";
+                ", spare not allocated yet, planned " + std::to_string(bytes) + " bytes, before stream: " + mem + ")";
         return false;
     }
     e = cudaMalloc((void**) &spare_, bytes);
