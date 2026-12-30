@@ -1,3 +1,4 @@
+#include "basalt/core/start_trace_5497.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/card_link.hpp"
 #include "basalt/core/device_copy.hpp"
@@ -422,6 +423,7 @@ int weights(Context& context) {
     context.main_stream = &main_stream;
     context.main_cs = &main_cs;
     context.db = &db;
+    basalt::core::start_trace_5497("weights planned");
     return vision(context);
 }
 

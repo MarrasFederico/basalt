@@ -1,5 +1,6 @@
 // src/program/serve/session_pool.cpp - the session server over a KV pool: a conversation's cells leaving VRAM and coming
 // back, the yields, and the memory replies.
+#include "basalt/core/start_trace_5497.hpp"
 #include "idle_yield_policy.hpp"
 #include "basalt/core/diag_names.hpp"
 #include "session_runtime.hpp"
@@ -40,6 +41,7 @@ basalt::model::Result SessionRuntime::restore_running_from(const basalt::core::C
 /// fits and the RAM left for the load) and the device buffer a save is snapshotted into, held before the models' RAM
 /// and VRAM tiers are sized so they plan beside them.  False when the device or the asked pool fails the load.
 bool SessionRuntime::reserve_checkpoints() {
+    basalt::core::start_trace_5497("reserve_checkpoints entry");
     if (o.prompt_cache <= 0) return true;
     const size_t bytes = session().running_bytes();
     check_bytes = bytes;
@@ -138,6 +140,7 @@ bool SessionRuntime::reserve_checkpoints() {
     }
     const std::vector<size_t> bounce_caps =
         basalt::core::CheckpointDeferral::plan_bounce_caps(card_bytes, !pool_has_pageable, bounce_budget);
+    basalt::core::start_trace_5497("checkpoint host pool ready");
     size_t cap_idx = 0;
     if (std::string e; !ckd.reserve(bytes, e, bounce_caps[cap_idx++]))
         basalt::log::warn("basalt serve", "deferred checkpoint copy off: %s", e.c_str());

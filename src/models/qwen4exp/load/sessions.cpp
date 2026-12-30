@@ -1,3 +1,4 @@
+#include "basalt/core/start_trace_5497.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/device_copy.hpp"
 #include "basalt/models/qwen4exp/shared_names.hpp"
@@ -933,6 +934,7 @@ int sessions(Context& context) {
     context.dmtp = &dmtp;
     context.dm_on = &dm_on;
     context.d_logits = &d_logits;
+    basalt::core::start_trace_5497("sessions planned");
     return sources(context);
 }
 

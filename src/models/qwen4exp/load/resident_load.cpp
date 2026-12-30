@@ -1,3 +1,4 @@
+#include "basalt/core/start_trace_5497.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "basalt/kernels/cpu/expert_layout.hpp"
@@ -225,6 +226,7 @@ int resident_load(Context& context) {
     }
     // the peer's swaps keep their experts in RAM or on a GPU, never only in the file
     if (o.peer_exclusive && peer.valid() && srcp == &src && src.complement_ready()) peer.set_exclusive(&src);
+    basalt::core::start_trace_5497("resident_load planned");
     return prompt_split(context);
 }
 

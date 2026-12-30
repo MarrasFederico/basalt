@@ -1,3 +1,4 @@
+#include "basalt/core/start_trace_5497.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/vmm.hpp"
 #include "basalt/kernels/sampler.hpp"
@@ -685,6 +686,7 @@ int cache_fill(Context& context) {
     context.cache_fill_bytes = &cache_fill_bytes;
     context.peer_split_bytes = peer_split_bytes;
     context.peer_expert_room = peer_expert_room;
+    basalt::core::start_trace_5497("expert cache planned");
     return token_path(context);
 }
 

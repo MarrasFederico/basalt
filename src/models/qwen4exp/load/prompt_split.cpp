@@ -1,3 +1,4 @@
+#include "basalt/core/start_trace_5497.hpp"
 #include "basalt/core/prompt_stage.hpp"
 #include <future>
 #include "basalt/models/qwen4exp/shared_names.hpp"
@@ -400,8 +401,10 @@ int prompt_split(Context& context) {
             return context.prepare_dmtp(draft_err);
         });
     }
+    basalt::core::start_trace_5497("before place_start");
     const bool placed = basalt::core::place_start(*context.loader, *context.reads, err);
     const bool prepared = !draft.valid() || draft.get();
+    basalt::core::start_trace_5497("placement and draft joined");
     context.prepare_dmtp = {};
     if (!placed) return fatal_start_error("reading the model: " + err);
     if (!prepared) return fatal_start_error(draft_err);
@@ -411,6 +414,7 @@ int prompt_split(Context& context) {
     for (auto& step : *context.after)
         if (!step(err)) return fatal_start_error(err);
     context.after->clear();
+    basalt::core::start_trace_5497("post-load callbacks", true);
     drive.d.peer = peer.valid() ? &peer : nullptr;
     if (peer.valid() && context.adapters != nullptr && context.adapters->experts() && !peer.open_adapters(err)) {
         basalt::log::error("basalt generate", "%s", err.c_str());

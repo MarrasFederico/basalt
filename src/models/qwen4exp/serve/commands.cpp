@@ -1,4 +1,5 @@
 // src/models/qwen4exp/serve/commands.cpp - the protocol commands that reach Flash-Next's tiers.
+#include "basalt/core/start_trace_5497.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/program/qwen_forms.hpp"
 #include "models/qwen4exp/adapter.hpp"
@@ -293,12 +294,20 @@ std::string Engine::info_words() {
 // here, and the shared server takes over (it says READY once the sessions are prepared).
 int Engine::init() {
     (void) home_dev();   // capture CUDA0 here, on the engine's own thread, before a stage's OnDevice can make the first call
+    basalt::core::start_trace_5497("serve entry");
     if (const int code = init_prompt()) return code;
+    basalt::core::start_trace_5497("init_prompt");
     if (const int code = init_verify()) return code;
+    basalt::core::start_trace_5497("init_verify");
     if (const int code = init_tiers()) return code;
+    basalt::core::start_trace_5497("init_tiers");
     if (const int code = init_memory()) return code;
+    basalt::core::start_trace_5497("init_memory");
     if (const int code = capture_windows()) return code;
-    return init_slots();   // (it reads what the tiers and the windows set: the adaptive tier, the window width)
+    basalt::core::start_trace_5497("capture_windows");
+    if (const int code = init_slots()) return code;   // reads the adaptive tier and window width
+    basalt::core::start_trace_5497("init_slots", true);
+    return 0;
 }
 
 int run(Context& context) {
