@@ -5,6 +5,7 @@
 
 #include "basalt/core/host_plan.hpp"
 #include "basalt/core/loader.hpp"
+#include "basalt/core/start_trace_5497.hpp"
 
 namespace basalt::models::qwen4exp::serve {
 
@@ -314,25 +315,40 @@ bool Engine::vram_command(const std::string& cmd, std::string& e, bool for_sleep
 }
 
 int Engine::init_memory() {
+    basalt::core::start_trace_5497("im.enter", true);
     // the load's own buffers and the RAM held for buffers nothing made are gone: RAM still free keeps the next-hottest
     // experts the copy left out
     if (const uint64_t held = basalt::core::host_plan_release(); held > 0)
         basalt::log::info("basalt serve", "RAM: %.2f GiB held for host buffers not made, given back",
                           (double) held / 1073741824.0);
+    basalt::core::start_trace_5497("im.post_rel", true);
     if (g.dense()) return 0;   // no experts: no RAM copy to top up, no tiers to report
-    if (srcp == &src && src.complement_ready() && o.resident_budget == 0) {
+    const bool src_match = srcp == &src;
+    const bool comp_ready = src_match && src.complement_ready();
+    const bool budget_zero = o.resident_budget == 0;
+    const bool eligible = comp_ready && budget_zero;
+    std::fprintf(stderr,
+                 "[5497] im.gate src_match=%d comp_ready=%d resident_budget=%llu budget_zero=%d eligible=%d resident_pin=%d\n",
+                 src_match ? 1 : 0, src_match ? (comp_ready ? 1 : 0) : -1,
+                 (unsigned long long) o.resident_budget, budget_zero ? 1 : 0,
+                 eligible ? 1 : 0, o.resident_pin ? 1 : 0);
+    if (eligible) {
         int64_t n_top = 0;
         const uint64_t add = src.top_up(stages.empty() ? profile : profile_all, [&](int32_t l, int32_t e) {
             return host_res[(size_t) l * g.n_expert + (size_t) e] >= 0 || (peer.valid() && peer.has(l, e));
         }, o.resident_pin, n_top);
+        basalt::core::start_trace_5497("im.post_top", true);
+        std::fprintf(stderr, "[5497] im.top bytes=%llu experts=%lld\n", (unsigned long long) add, (long long) n_top);
         if (add > 0) {
             basalt::platform::watch_resident_ram(true, src.resident_bytes() + add);
+            basalt::core::start_trace_5497("im.post_watch", true);
             basalt::log::info("basalt generate", "RAM top-up: +%.2f GiB, %lld experts (total %.2f GiB)",
                          (double) add / 1073741824.0, (long long) n_top,
                          (double) (src.resident_bytes() + add) / 1073741824.0);
         }
     }
     report_expert_tiers();
+    basalt::core::start_trace_5497("im.post_rep", true);
     // a VRAM shrink's RAM homes stop 256 MiB above the reserve
     src.set_homes_reserve(256ull << 20);
     if (const uint64_t avail = basalt::platform::available_memory(); avail > 0)
