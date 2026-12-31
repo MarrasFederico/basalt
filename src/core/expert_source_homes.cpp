@@ -251,6 +251,11 @@ uint64_t FileExpertSource::top_up(const std::vector<std::pair<int32_t, int32_t>>
     for (int32_t l = 0; more && l < (int32_t) n_layers_; ++l)
         for (int32_t e = 0; more && e < (int32_t) n_expert_; ++e) more = consider(l, e);
     if (total == 0) return 0;
+    // #5497 diagnostic only. Keep the original pin-aware budget and expert selection above.
+    // Allocate just this extra host arena without CUDA mapping or an OS working-set lock.
+    std::fprintf(stderr, "[5497] im.pageable_top requested_pin=%d bytes=%llu experts=%llu\n",
+                 pin ? 1 : 0, (unsigned long long) total, (unsigned long long) pick.size());
+    pin = false;
     void* arena = nullptr;
     const uint8_t* device = nullptr;
     bool pinned_ok = false;
