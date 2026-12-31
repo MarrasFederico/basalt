@@ -294,17 +294,17 @@ std::string Engine::info_words() {
 // here, and the shared server takes over (it says READY once the sessions are prepared).
 int Engine::init() {
     (void) home_dev();   // capture CUDA0 here, on the engine's own thread, before a stage's OnDevice can make the first call
-    basalt::core::start_trace_5497("serve entry");
+    basalt::core::start_trace_5497("serve entry", true);
     if (const int code = init_prompt()) return code;
-    basalt::core::start_trace_5497("init_prompt");
+    basalt::core::start_trace_5497("init_prompt", true);
     if (const int code = init_verify()) return code;
-    basalt::core::start_trace_5497("init_verify");
+    basalt::core::start_trace_5497("init_verify", true);
     if (const int code = init_tiers()) return code;
-    basalt::core::start_trace_5497("init_tiers");
+    basalt::core::start_trace_5497("init_tiers", true);
     if (const int code = init_memory()) return code;
-    basalt::core::start_trace_5497("init_memory");
+    basalt::core::start_trace_5497("init_memory", true);
     if (const int code = capture_windows()) return code;
-    basalt::core::start_trace_5497("capture_windows");
+    basalt::core::start_trace_5497("capture_windows", true);
     if (const int code = init_slots()) return code;   // reads the adaptive tier and window width
     basalt::core::start_trace_5497("init_slots", true);
     return 0;
